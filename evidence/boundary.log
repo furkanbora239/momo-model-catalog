@@ -1,0 +1,11 @@
+unchanged ACCEPTED
+noncanonical time REJECTED
+aliases object REJECTED
+strip all Arena alias links REJECTED
+drop one Arena row REJECTED
+swap in real style score REJECTED
+models.dev fake digest, real immutable archive URL ACCEPTED
+models.dev forged reference price with unchanged digest ACCEPTED
+LiveBench forged linked score with unchanged digest ACCEPTED
+drop six of seven linked LiveBench rows with unchanged digest ACCEPTED
+strip all LiveBench reviewed links via fake source digest ACCEPTED

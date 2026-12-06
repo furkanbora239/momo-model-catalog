@@ -1,0 +1,3 @@
+sourceID,sourceRevision,sourceSHA256,label,releaseID,configuration,citation
+livebench,ee11484bf9cc22ace1e637f316be764e31d6581af977bd55fa10fe17b7a3b1fa,ee11484bf9cc22ace1e637f316be764e31d6581af977bd55fa10fe17b7a3b1fa,deepseek-v4.1-flash-1017,deepseek/deepseek-v4.1-flash-1017,effort:max,https://livebench.ai/static/js/main.c4466d1c.js
+arena,64c90b10290ee75663109b4d4e5cecea5b1c0fed,2d9e2e5c4b9a3a1530d980d6a7cd867fe2409a984eacada50976d5d4b1b59dc6,"Claude Opus 4.5 (High, 32K, 20251101)",anthropic/claude-opus-4-5-20251101,effort:high;budget:32K,https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset/blob/64c90b10290ee75663109b4d4e5cecea5b1c0fed/text/latest-00000-of-00001.parquet

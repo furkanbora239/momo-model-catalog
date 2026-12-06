@@ -1,0 +1,11 @@
+unchanged ACCEPTED
+unlisted extra artifact ACCEPTED
+unsupported manifest schema REJECTED
+duplicate manifest key REJECTED
+manifest traversal REJECTED
+missing listed snapshot REJECTED
+symlinked snapshot REJECTED
+symlinked snapshots directory REJECTED
+source bytes changed: 715e18789d7ffb2064cd563c5b64d67859a46a7609822a9d0bdb922ce3daa74d -> f21db7fe634be69c2c9d7029f9b73cebcd113a6f0b0c53ff8037ca0b5aa7cc1e
+offers changed: [({'providerID': '302ai', 'modelID': 'MiniMax-M1', 'releaseID': None, 'sourceID': 'models.dev', 'inputUSDPerMillion': 0.132, 'outputUSDPerMillion': 1.254}, {'providerID': '302ai', 'modelID': 'MiniMax-M1', 'releaseID': None, 'sourceID': 'models.dev', 'inputUSDPerMillion': 0.142, 'outputUSDPerMillion': 1.254})]
+altered source bytes, recorded new digest, regenerated snapshot and manifest ACCEPTED
