@@ -1,0 +1,23 @@
+releaseID,livebench,arena
+openai/gpt-6.2-astra,gpt-6.2-astra,GPT-6.2 Astra (Max)
+openai/gpt-6.2-sol,gpt-6.2-sol,GPT-6.2 Sol (Max)
+openai/gpt-6.1-sol,gpt-6.1-sol,GPT-6.1 Sol (Max)
+openai/gpt-6.1-terra,gpt-6.1-terra,GPT-6.1 Terra (Max)
+openai/gpt-6-luna,gpt-6-luna,GPT-6 Luna (Max)
+openai/gpt-6-astra,gpt-6-astra,GPT-6 Astra (Max)
+openai/gpt-5.6-terra,gpt-5.6-terra,GPT-5.6 Terra (xHigh)
+google/gemini-4-carbon,gemini-4-carbon,Gemini 4 Carbon (High)
+google/gemini-4-argon,gemini-4-argon,Gemini 4 Argon (High)
+google/gemini-4-neon,gemini-4-neon,Gemini 4 Neon (High)
+google/gemini-4-hydrogen,gemini-4-hydrogen,Gemini 4 Hydrogen (High)
+google/gemini-3.8-flash,gemini-3.8-flash,Gemini 3.8 Flash (High)
+anthropic/claude-sonnet-5-5,claude-sonnet-5.5,Claude Sonnet 5.5 (xHigh)
+anthropic/claude-opus-5-5,claude-opus-5.5,Claude Opus 5.5 (High)
+anthropic/claude-fable-5-1,claude-fable-5.1,Claude Fable 5.1 (Max)
+anthropic/claude-fable-5-2,claude-fable-5.2,Claude Fable 5.2 (Max)
+anthropic/claude-haiku-5-5,claude-haiku-5.5,
+moonshotai/kimi-k3.1-pro,kimi-k3.1-pro,Kimi K3.1 Pro (Max)
+moonshotai/kimi-k3,kimi-k3,Kimi K3 (Max)
+zhipuai/glm-5.3-flash,glm-5.3-flash,GLM-5.3-Flash
+xiaomi/mimo-v2.6-pro,mimo-v2.6-pro,MiMo-V2.6-Pro
+alibaba/qwen4-max,qwen4-max,
