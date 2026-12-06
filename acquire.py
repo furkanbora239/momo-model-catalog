@@ -18,8 +18,8 @@ ARENA = 'https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset'
 API = 'https://huggingface.co/api/datasets/lmarena-ai/leaderboard-dataset'
 LOCK = json.loads(Path(__file__).with_name('arena-lock.json').read_bytes())
 PARQUET = ARENA+'/resolve/'+LOCK['revision']+'/'+LOCK['path']
-REF = 'https://api.github.com/repos/anomalyco/models.dev/git/ref/heads/production'
-HOSTS = {'api.github.com','huggingface.co','us.aws.cdn.hf.co','raw.githubusercontent.com','codeload.github.com','livebench.ai'}
+REF = 'https://github.com/anomalyco/models.dev.git/info/refs?service=git-upload-pack'
+HOSTS = {'github.com','huggingface.co','us.aws.cdn.hf.co','raw.githubusercontent.com','codeload.github.com','livebench.ai'}
 
 
 def target(url):
@@ -39,7 +39,8 @@ def fetch(url, path, limit):
         address = '['+ip+']' if ':' in ip else ip
         p = subprocess.run(['/usr/bin/curl','-q','-g','-fsS','--noproxy','*','--proto','=https','--max-time','60',
             '--resolve',host+':443:'+address,'--max-filesize',str(limit),'-o',str(path),'-w','%{http_code}\n%{redirect_url}',url],
-            capture_output=True,check=True,env={'PATH':'/usr/bin:/bin'})
+            capture_output=True,env={'PATH':'/usr/bin:/bin'})
+        if p.returncode: raise ValueError(f'fetch failed for {host}: curl {p.returncode}')
         status, loc = p.stdout.decode().split('\n',1)
         if status=='200' and 0<path.stat().st_size<=limit:
             return
@@ -73,11 +74,21 @@ def check_arena(root):
 
 
 def models_revision(root):
-    ref = json.loads((root/'models-ref').read_bytes())
-    obj = ref['object']
-    if ref['ref'] != 'refs/heads/production' or obj['type'] != 'commit' or not re.fullmatch('[0-9a-f]{40}', obj['sha']):
-        raise ValueError('models.dev production ref')
-    return obj['sha']
+    # Git smart-HTTP v0 advertisement, anonymous even on shared CI IPs.
+    data=(root/'models-ref').read_bytes()
+    header=b'001e# service=git-upload-pack\n0000'
+    if not data.startswith(header): raise ValueError('models.dev ref advertisement')
+    pos=len(header); matches=[]
+    while data[pos:pos+4]!=b'0000':
+        prefix=data[pos:pos+4]
+        if not re.fullmatch(b'[0-9a-f]{4}',prefix): raise ValueError('invalid pkt-line')
+        size=int(prefix,16)
+        if size<5 or pos+size>len(data): raise ValueError('invalid pkt-line size')
+        m=re.fullmatch(rb'([0-9a-f]{40}) refs/heads/production\n',data[pos+4:pos+size])
+        if m: matches.append(m[1].decode())
+        pos+=size
+    if len(matches)!=1 or pos+4!=len(data): raise ValueError('models.dev production ref')
+    return matches[0]
 
 
 def acquire(root):
@@ -86,7 +97,7 @@ def acquire(root):
     arena_metadata(root)
     fetch(PARQUET,root/'arena',8<<20)
     check_arena(root)
-    fetch(REF,root/'models-ref',1<<20)
+    fetch(REF,root/'models-ref',4<<20)
     for url,name,size in [(TERMS,'terms',1<<20),(SCRIPT,'script',1<<20),(LIVE,'livebench',1<<20),(MODELS+models_revision(root),'models.dev',12<<20)]:
         fetch(url,root/name,size)
     (root/'observation').write_text(dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))

@@ -83,7 +83,7 @@ class Contract(unittest.TestCase):
     def test_redirects(self):
         for src,dest in [(LIVE,LIVE+'2'),(PARQUET,PARQUET.replace('/text/','/text_style_control/')),
                          (PARQUET,LOCK['cdn']+'0?signature=test'),(LIVE,LOCK['cdn'])]:
-            with patch('acquire.target',return_value=('livebench.ai','1.1.1.1')),patch('acquire.subprocess.run',return_value=SimpleNamespace(stdout=('302\n'+dest).encode())) as call:
+            with patch('acquire.target',return_value=('livebench.ai','1.1.1.1')),patch('acquire.subprocess.run',return_value=SimpleNamespace(stdout=('302\n'+dest).encode(),returncode=0)) as call:
                 with self.assertRaises(ValueError):fetch(src,Path('unused'),1024)
                 self.assertEqual(call.call_count,1)
 
