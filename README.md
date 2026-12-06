@@ -1,2 +1,27 @@
-# momo-model-catalog
-Versioned public model offers and attributed benchmark evidence for momo
+# momo shared model catalog v1
+
+Read the [public manifest](https://raw.githubusercontent.com/furkanbora239/momo-model-catalog/model-catalog-v1/manifest.json) once. Resolve its relative `snapshots/<lowercase sha256>.json` path under that same HTTPS directory. Reject other paths, versions, oversized responses, byte length or SHA-256 mismatches. Digests check integrity, not the identity of the GitHub owner. Immutable snapshot files are appended to the `model-catalog-v1` data branch. Keep the last verified copy on network, parsing or verification failure. No GitHub account or API token is required to read.
+
+## What the evidence means
+
+- `offers`: exact case-sensitive models.dev provider/model keys and base USD per million input/output tokens. These are public **reference** rates, not account terms, installed eligibility, cached-token or context-tier rates, or guaranteed billable prices. Missing rates are null. No provider URLs, credentials, descriptions or free-form model cards are copied.
+- `releases`: separate, exact release keys from models.dev `canonical_model_id`. Match only if the offer's model ID is the full canonical ID or its exact model component. Nonmatching dated, provider-prefixed, tuned, quantized and rolling variants remain unmapped; no fuzzy joins. A publisher ID is not proof of invariant weights over time.
+- `aliases`: explicit case-sensitive source label → release ID pairs from `aliases.csv`, included only if both the label and release occur. `runs` retain the original label/configuration, benchmark, version, harness, metric, score, source and release date. Unmapped evidence remains unattributed to an offer. A score describes only that run, not every configuration of a model. Do not average across harnesses, configurations, suites, rating scales or releases.
+- `asOf`: observation hour UTC for the snapshot and price feed, **not** a newly measured score. Score evidence carries its own dated release even when a weekly refresh succeeds. Policy: refresh weekly, surface stale sources rather than converting missing/stale facts to zero or a new benchmark result. The dated LiveBench suite is intentionally pinned; upgrading requires review of aliases, semantics and rights.
+- `registry`: limitations for additional popular families. Nothing is fetched from these blocked entries. In particular, no HTML scraping, private task sets, eval prompts, API keys, inference, teacher or model-generated scoring.
+
+## Sources, rights and modifications
+
+| Source | Allowed projection | Credit and terms |
+|---|---|---|
+| [models.dev public JSON](https://models.dev/api.json) | Exact public offer identifiers, canonical model IDs and base token reference prices | Copyright (c) 2025 models.dev. [MIT license](https://github.com/anomalyco/models.dev/blob/35607b8697a5079ccf4662503198872348759e72/LICENSE), included on the data branch too. |
+| [LiveBench](https://livebench.ai) [20261106 v2 table](https://livebench.ai/data/20261106/table.csv) | Raw published suite means (0–100), not private scored tasks, transcripts, or derived overall ranks | LiveBench. [Publisher's explicit score redistribution terms](https://github.com/LiveBench/LiveBench/blob/f292e1ba9e49343f851169a7e9a490b9ed4948ee/README.md#license), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
+| [Arena](https://arena.ai) [published leaderboard-dataset](https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset) | Selected text `latest` categories: overall, coding, math, multi-turn, instruction following. No conversations, model-generated text or votes. Exact dataset commit in source URL. | Arena. [Dataset card](https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset/blob/64c90b10290ee75663109b4d4e5cecea5b1c0fed/README.md), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
+
+Modification notice: projections omit columns and rows, normalize fields to JSON, and add explicit identity links. No affiliation or endorsement. Retain source URLs, credits, license links and the models.dev MIT notice when redistributing. The public snapshot's `sources` array records each input byte digest. No project cache, routing logs, local account pricing or private model list is an input.
+
+## Reproduce and operate
+
+Python 3.12, Linux x86_64. Install the hash-pinned PyArrow wheel with `python -m pip install --only-binary=:all: --require-hashes -r requirements.txt`. Capture public inputs once with `python acquire.py <new-input-dir>`. Keep that directory (including observation timestamp) for byte-for-byte replay; the live models.dev feed and Arena head can change. Run `python probe.py <input-dir>` then `python produce.py <input-dir> <out-dir>` and `python verify.py <out-dir>`. Generation reads no clock/network and emits the same bytes from the same inputs, reviewed aliases and code revision. The manifest is <1 KiB; snapshot <5 MiB, <20,000 offers and <5,000 runs. A malformed or oversized source fails before publication.
+
+Default branch `main` owns the [Public catalog workflow](https://github.com/furkanbora239/momo-model-catalog/actions/workflows/publish.yml). Pull requests exercise live reads and verification with read-only permissions; only weekly Monday 04:37 UTC or manual dispatch on `main` can publish. Two standard public Ubuntu jobs separate network parsing from data-branch writing. The publisher uses only GitHub's ephemeral repository token (no external secrets), no larger runners, no force pushes, and never writes main. A failed update leaves readers on the last complete commit. GitHub schedules may be delayed or disabled after repository inactivity; inspect Actions rather than assuming freshness.
