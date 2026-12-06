@@ -23,7 +23,7 @@ jobs:
       - run: |
           python -m pip install --only-binary=:all: --require-hashes -r requirements.txt
           python acquire.py "$RUNNER_TEMP/inputs"
-          INPUTS="$RUNNER_TEMP/inputs" python -m unittest -v test_contract
+          INPUTS="$RUNNER_TEMP/inputs" FETCH_STYLE_FIXTURE=1 python -m unittest -v test_contract
           python probe.py "$RUNNER_TEMP/inputs"
           python produce.py "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/out"
           python verify.py "$RUNNER_TEMP/out"

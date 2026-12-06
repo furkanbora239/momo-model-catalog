@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 import pyarrow.parquet as pq
-from acquire import ARENA, LIVE, MODELS, TERMS, SCRIPT
+from acquire import ARENA, LIVE, MODELS, TERMS, SCRIPT, PARQUET, check_arena, models_revision
 
 HERE = Path(__file__).resolve().parent
 CC = 'https://creativecommons.org/licenses/by/4.0/'
@@ -37,11 +37,10 @@ def number(n):
 
 def build(root):
     stamp = (root/'observation').read_text()
-    dt.datetime.strptime(stamp, '%Y-%m-%dT%H:%M:%SZ')
-    sha = json.loads((root/'metadata').read_bytes())['sha']
-    if not re.fullmatch('[a-f0-9]{40}', sha):
-        raise ValueError('invalid revision')
-    meta=json.loads((root/'metadata').read_bytes())
+    parsed=dt.datetime.strptime(stamp, '%Y-%m-%dT%H:%M:%SZ')
+    if stamp != parsed.isoformat(timespec='seconds')+'Z': raise ValueError('noncanonical observation time')
+    meta = check_arena(root)
+    sha = meta['sha']
     if meta['id']!='lmarena-ai/leaderboard-dataset' or meta['cardData']['license']!='cc-by-4.0' or not any(c['config_name']=='text' and {'split':'latest','path':'text/latest-*'} in c['data_files'] for c in meta['cardData']['configs']):
         raise ValueError('Arena identity, split or license')
     def sha256(name): return digest((root/name).read_bytes())
@@ -53,7 +52,7 @@ def build(root):
     # Read data only, never extract files or execute upstream code.
     with tarfile.open(root/'models.dev','r|gz') as tar:
         rev=tar.pax_headers.get('comment','')
-        if not re.fullmatch('[a-f0-9]{40}',rev): raise ValueError('models.dev archive revision')
+        if rev != models_revision(root): raise ValueError('models.dev archive revision')
         licensed=False; total=0; paths=set()
         for item in tar:
             total+=item.size
@@ -61,7 +60,7 @@ def build(root):
             paths.add(item.name)
             if not item.isfile(): continue
             prefix,_,path=item.name.partition('/')
-            if prefix!='models.dev-production': raise ValueError('archive identity')
+            if prefix!='models.dev-'+rev: raise ValueError('archive identity')
             if path=='LICENSE': licensed=tar.extractfile(item).read()==(HERE/'MODELS-DEV-LICENSE').read_bytes()
             m=re.fullmatch(r'providers/([^/]+)/models/(.+)\.toml',path)
             if not m: continue
@@ -80,13 +79,14 @@ def build(root):
     lbsha=sha256('livebench')
     with (HERE/'aliases.csv').open() as f:
         for row in csv.DictReader(f):
-            key=(row['sourceID'],row['sourceRevision'],row['label'])
+            key=(row['sourceID'],row['sourceRevision'],row['sourceSHA256'],row['label'])
             if key in keys: raise ValueError('duplicate alias')
             keys[key]=row
+    arena_digest=sha256('arena')
     def run(src,label,benchmark,version,metric,score,date):
         if not isinstance(label,str) or not 0<len(label)<=150 or not label.isprintable() or number(score) is None: raise ValueError('invalid result')
         revision=sha if src=='arena' else lbsha
-        alias=keys.get((src,revision,label)); rid=None
+        alias=keys.get((src,revision,arena_digest if src=='arena' else lbsha,label)); rid=None
         if alias:
             rid=alias['releaseID']; releases.add(rid)
             if alias not in aliases: aliases.append(alias)
@@ -112,7 +112,7 @@ def build(root):
     registry=json.loads((HERE/'registry.json').read_bytes())
     sources=[source('models.dev',MODELS+rev,'MIT','Copyright (c) 2025 models.dev; see MODELS-DEV-LICENSE',rev,'https://github.com/anomalyco/models.dev/blob/'+rev+'/LICENSE'),
              source('livebench',LIVE,CC,'LiveBench, https://livebench.ai; selected published suite means',lbsha,TERMS),
-             source('arena',ARENA+'/resolve/'+sha+'/text/latest-00000-of-00001.parquet',CC,'Arena, https://arena.ai; selected published ratings',sha,ARENA+'/blob/'+sha+'/README.md')]
+             source('arena',PARQUET,CC,'Arena, https://arena.ai; selected published ratings',sha,ARENA+'/blob/'+sha+'/README.md')]
     sources[1].update(cohort='20261106',configurationCitation=SCRIPT,configurationSHA256=sha256('script'))
     sources[2].update(track='text',split='latest',styleControlled=False)
     if not 0<len(offers)<20000 or not 0<len(runs)<5000:

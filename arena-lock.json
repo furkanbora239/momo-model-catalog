@@ -1,0 +1,8 @@
+{
+  "revision": "64c90b10290ee75663109b4d4e5cecea5b1c0fed",
+  "path": "text/latest-00000-of-00001.parquet",
+  "size": 637943,
+  "projectedRowsSHA256": "41c5bb38c5a3c7e8f6988672e3b4644cef509a1eb0d3297d0e1c1856022469ab",
+  "sha256": "2d9e2e5c4b9a3a1530d980d6a7cd867fe2409a984eacada50976d5d4b1b59dc6",
+  "cdn": "https://us.aws.cdn.hf.co/xet-bridge-us/69cec888d6ad2ec885b60a97/7ffbb42cb6eb69c5c19922155ef1b19a13201cea60fa48aa27554d337459325c"
+}

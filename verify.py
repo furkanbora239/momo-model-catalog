@@ -38,7 +38,10 @@ def hexstr(k,n): return isinstance(k,str) and re.fullmatch('[0-9a-f]{%d}'%n,k)
 
 def validate(s):
     keys(s,'asOf schemaVersion producerRevision aliasTableSHA256 offers releases runs sources aliases registry')
+    require(isinstance(s['asOf'],str) and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z',s['asOf']))
     dt.datetime.strptime(s['asOf'],'%Y-%m-%dT%H:%M:%SZ')
+    require(all(isinstance(s[field],list) for field in ('offers','releases','runs','sources','aliases','registry')))
+    lock=strict((HERE/'arena-lock.json').read_bytes())
     require(type(s['schemaVersion'])==int and s['schemaVersion']==1)
     require(s['producerRevision']==subprocess.check_output(['git','-C',str(HERE),'rev-parse','HEAD'],text=True).strip())
     require(s['aliasTableSHA256']==hashlib.sha256((HERE/'aliases.csv').read_bytes()).hexdigest())
@@ -49,13 +52,15 @@ def validate(s):
         if name=='livebench':
             require(rev==a['sha256'] and a['cohort']=='20261106' and a['configurationCitation']==SCRIPT and a['configurationSHA256']=='5a300ff8b1522e71117967741b71b7b6534bbad2069234ff9da35881be198f7e'); expected=('https://livebench.ai/data/20261106/table.csv',CC,RAW,'LiveBench, https://livebench.ai; selected published suite means')
         elif name=='arena':
-            require(hexstr(rev,40) and a['track']=='text' and a['split']=='latest' and a['styleControlled'] is False); expected=(HF+'/resolve/'+rev+'/text/latest-00000-of-00001.parquet',CC,HF+'/blob/'+rev+'/README.md','Arena, https://arena.ai; selected published ratings')
+            require(rev==lock['revision'] and a['sha256']==lock['sha256'] and a['track']=='text' and a['split']=='latest' and a['styleControlled'] is False); expected=(HF+'/resolve/'+rev+'/'+lock['path'],CC,HF+'/blob/'+rev+'/README.md','Arena, https://arena.ai; selected published ratings')
         else:
             require(hexstr(rev,40)); expected=('https://codeload.github.com/anomalyco/models.dev/tar.gz/'+rev,'MIT','https://github.com/anomalyco/models.dev/blob/'+rev+'/LICENSE','Copyright (c) 2025 models.dev; see MODELS-DEV-LICENSE')
         require(tuple(a[k] for k in ('url','license','licenseURL','attribution'))==expected)
     with (HERE/'aliases.csv').open() as f: reviewed=list(csv.DictReader(f))
     aliases=index(s['aliases'],'sourceID','label'); linked=set(); releases=set()
-    for a in aliases.values(): require(a in reviewed and a['sourceRevision']==sources[a['sourceID']]['revision'])
+    active={(a['sourceID'],a['label']):a for a in reviewed if
+            (a['sourceRevision'],a['sourceSHA256'])==(sources[a['sourceID']]['revision'],sources[a['sourceID']]['sha256'])}
+    require(active==aliases)
     require(0<len(s['offers'])<20000 and 0<len(s['runs'])<5000)
     for (p,m),o in index(s['offers'],'providerID','modelID').items():
         keys(o,'providerID modelID releaseID sourceID inputUSDPerMillion outputUSDPerMillion');require(ident(p) and ident(m) and o['sourceID']=='models.dev'); rid=o['releaseID']
@@ -66,11 +71,15 @@ def validate(s):
     for (src,label,bench),r in index(s['runs'],'sourceID','label','benchmark').items():
         keys(r,'sourceID label releaseID benchmark version harness metric score configuration publicationDate resultDate'); families.add(src)
         require(isinstance(label,str) and label.isprintable() and 0<len(label)<=150 and r['resultDate'] is None and r['harness'] is None and number(r['score']))
-        alias=aliases.get((src,label));require((r['releaseID'],r['configuration'])==((alias['releaseID'],alias['configuration']) if alias else (None,'unknown')))
+        alias=active.get((src,label));require((r['releaseID'],r['configuration'])==((alias['releaseID'],alias['configuration']) if alias else (None,'unknown')))
         if alias: linked.add((src,label));releases.add(alias['releaseID'])
         if src=='livebench':require(bench in SUITES and r['version']=='v2/20261106' and r['publicationDate'] is None and r['score']<=100 and r['metric']=='mean-task-score-0-100')
         else:require(src=='arena' and bench in CATEGORIES and r['version']==sources[src]['revision'] and r['metric']=='Bradley-Terry rating' and dt.date.fromisoformat(r['publicationDate']).isoformat()==r['publicationDate']<=s['asOf'][:10])
     require(families=={'arena','livebench'} and linked==set(aliases) and s['releases']==[{'releaseID':k} for k in sorted(releases)])
+    # Bind the projected facts too: a rewritten snapshot could keep the raw source
+    # digest but substitute style-controlled scores, or drop a row entirely.
+    rows=sorted([r['label'],r['benchmark'],r['publicationDate'],r['score']] for r in s['runs'] if r['sourceID']=='arena')
+    require(hashlib.sha256(json.dumps(rows,separators=(',',':'),allow_nan=False).encode()).hexdigest()==lock['projectedRowsSHA256'])
     require(s['registry']==json.loads((HERE/'registry.json').read_bytes()))
 
 def verify(root):
