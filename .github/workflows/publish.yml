@@ -1,0 +1,72 @@
+name: Public catalog
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 4 * * 1'
+permissions:
+  contents: read
+concurrency:
+  group: catalog-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install --only-binary=:all: --require-hashes -r requirements.txt
+          python acquire.py "$RUNNER_TEMP/inputs"
+          python probe.py "$RUNNER_TEMP/inputs"
+          python produce.py "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/out"
+          python verify.py "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: public-json
+          path: ${{ runner.temp }}/out
+          retention-days: 1
+          if-no-files-found: error
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: public-json
+          path: ${{ runner.temp }}/out
+      - name: Append only the validated JSON and notices (never force-push)
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/out"
+          file=$(python3 -I verify.py "$out")
+          cp MODELS-DEV-LICENSE "$RUNNER_TEMP/notice"
+          if git ls-remote --exit-code --heads origin refs/heads/model-catalog-v1; then
+            git fetch --depth=1 origin refs/heads/model-catalog-v1
+            git switch -c model-catalog-v1 FETCH_HEAD
+          else
+            test "$?" = 2
+            git switch --orphan model-catalog-v1
+          fi
+          mkdir -p snapshots
+          cp "$RUNNER_TEMP/notice" MODELS-DEV-LICENSE
+          cp "$out/$file" "$file"
+          cp "$out/manifest.json" manifest.json
+          git add -- "$file" manifest.json MODELS-DEV-LICENSE
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish ${file#snapshots/}"
+            git push origin HEAD:refs/heads/model-catalog-v1
+          fi
