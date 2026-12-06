@@ -23,6 +23,7 @@ jobs:
       - run: |
           python -m pip install --only-binary=:all: --require-hashes -r requirements.txt
           python acquire.py "$RUNNER_TEMP/inputs"
+          INPUTS="$RUNNER_TEMP/inputs" python -m unittest -v test_contract
           python probe.py "$RUNNER_TEMP/inputs"
           python produce.py "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/out"
           python verify.py "$RUNNER_TEMP/out"
@@ -59,6 +60,8 @@ jobs:
             test "$?" = 2
             git switch --orphan model-catalog-v1
           fi
+          for path in snapshots "$file" MODELS-DEV-LICENSE manifest.json; do test ! -L "$path"; done
+          if test -f "$file"; then cmp "$file" "$out/$file"; fi
           mkdir -p snapshots
           cp "$RUNNER_TEMP/notice" MODELS-DEV-LICENSE
           cp "$out/$file" "$file"

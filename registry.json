@@ -1,0 +1,47 @@
+[
+  {
+    "family": "SWE-bench",
+    "reason": "No reviewed leaderboard redistribution license and exact agent scaffold mapping.",
+    "status": "not-ingested"
+  },
+  {
+    "family": "Terminal-Bench",
+    "reason": "Requires separate agent/harness and release-rights review.",
+    "status": "not-ingested"
+  },
+  {
+    "family": "Aider Polyglot",
+    "reason": "No reviewed versioned result feed and redistribution terms.",
+    "status": "not-ingested"
+  },
+  {
+    "family": "Artificial Analysis",
+    "reason": "No authorized redistribution feed; do not scrape.",
+    "status": "not-ingested"
+  },
+  {
+    "family": "GPQA Diamond",
+    "reason": "Private evaluation inputs not distributed; no licensed score feed selected.",
+    "status": "not-ingested"
+  },
+  {
+    "family": "MMLU-Pro",
+    "reason": "Dataset license alone does not clear third-party leaderboard scores.",
+    "status": "not-ingested"
+  },
+  {
+    "family": "HumanEval",
+    "reason": "No reviewed common harness and result feed.",
+    "status": "not-ingested"
+  },
+  {
+    "family": "MMMU",
+    "reason": "No reviewed multimodal result feed.",
+    "status": "not-ingested"
+  },
+  {
+    "family": "BFCL",
+    "reason": "No reviewed versioned tool-use score feed.",
+    "status": "not-ingested"
+  }
+]

@@ -1,29 +1,82 @@
-"""Verify boundary before copying files into public git history."""
+"""Independent stdlib-only allowlist for the privileged publication job."""
+import csv
+import datetime as dt
 import hashlib
 import json
+import math
 import re
+import subprocess
 import sys
 from pathlib import Path
 
+HERE=Path(__file__).resolve().parent
+CC='https://creativecommons.org/licenses/by/4.0/'
+HF='https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset'
+RAW='https://raw.githubusercontent.com/LiveBench/LiveBench/f292e1ba9e49343f851169a7e9a490b9ed4948ee/README.md'
+SCRIPT='https://livebench.ai/static/js/main.c4466d1c.js'
+SUITES={'long_agentic','reasoning','coding','browser','data_analysis','research','design'}
+CATEGORIES={'overall','coding','math','multi_turn','instruction_following'}
+
+def require(ok):
+    if not ok: raise ValueError('publication contract violation')
+
+def strict(b):
+    def obj(pairs):
+        d=dict(pairs); require(len(d)==len(pairs)); return d
+    return json.loads(b,object_pairs_hook=obj,parse_constant=lambda _:require(False))
+
+def keys(obj,names): require(isinstance(obj,dict) and set(obj)==set(names.split()))
+
+def index(rows,*fields):
+    d={tuple(row[k] for k in fields):row for row in rows}; require(len(d)==len(rows)); return d
+
+def number(n): return type(n) in (int,float) and math.isfinite(n) and n>=0
+
+def ident(k): return isinstance(k,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,179}',k)
+
+def hexstr(k,n): return isinstance(k,str) and re.fullmatch('[0-9a-f]{%d}'%n,k)
+
+def validate(s):
+    keys(s,'asOf schemaVersion producerRevision aliasTableSHA256 offers releases runs sources aliases registry')
+    dt.datetime.strptime(s['asOf'],'%Y-%m-%dT%H:%M:%SZ')
+    require(type(s['schemaVersion'])==int and s['schemaVersion']==1)
+    require(s['producerRevision']==subprocess.check_output(['git','-C',str(HERE),'rev-parse','HEAD'],text=True).strip())
+    require(s['aliasTableSHA256']==hashlib.sha256((HERE/'aliases.csv').read_bytes()).hexdigest())
+    sources={a['id']:a for a in s['sources']}; require(len(s['sources'])==3 and set(sources)=={'models.dev','livebench','arena'})
+    for name,a in sources.items():
+        keys(a,'id url license attribution revision licenseURL collectedAt sha256 '+{'livebench':'cohort configurationCitation configurationSHA256','arena':'track split styleControlled','models.dev':''}[name]); rev=a['revision']
+        require(a['collectedAt']==s['asOf'] and hexstr(a['sha256'],64))
+        if name=='livebench':
+            require(rev==a['sha256'] and a['cohort']=='20261106' and a['configurationCitation']==SCRIPT and a['configurationSHA256']=='5a300ff8b1522e71117967741b71b7b6534bbad2069234ff9da35881be198f7e'); expected=('https://livebench.ai/data/20261106/table.csv',CC,RAW,'LiveBench, https://livebench.ai; selected published suite means')
+        elif name=='arena':
+            require(hexstr(rev,40) and a['track']=='text' and a['split']=='latest' and a['styleControlled'] is False); expected=(HF+'/resolve/'+rev+'/text/latest-00000-of-00001.parquet',CC,HF+'/blob/'+rev+'/README.md','Arena, https://arena.ai; selected published ratings')
+        else:
+            require(hexstr(rev,40)); expected=('https://codeload.github.com/anomalyco/models.dev/tar.gz/'+rev,'MIT','https://github.com/anomalyco/models.dev/blob/'+rev+'/LICENSE','Copyright (c) 2025 models.dev; see MODELS-DEV-LICENSE')
+        require(tuple(a[k] for k in ('url','license','licenseURL','attribution'))==expected)
+    with (HERE/'aliases.csv').open() as f: reviewed=list(csv.DictReader(f))
+    aliases=index(s['aliases'],'sourceID','label'); linked=set(); releases=set()
+    for a in aliases.values(): require(a in reviewed and a['sourceRevision']==sources[a['sourceID']]['revision'])
+    require(0<len(s['offers'])<20000 and 0<len(s['runs'])<5000)
+    for (p,m),o in index(s['offers'],'providerID','modelID').items():
+        keys(o,'providerID modelID releaseID sourceID inputUSDPerMillion outputUSDPerMillion');require(ident(p) and ident(m) and o['sourceID']=='models.dev'); rid=o['releaseID']
+        if rid is not None:
+            require((p,m)==('anthropic','claude-opus-4-5-20251101') and rid==p+'/'+m);releases.add(rid)
+        require(all(o[k] is None or number(o[k]) for k in ('inputUSDPerMillion','outputUSDPerMillion')))
+    families=set()
+    for (src,label,bench),r in index(s['runs'],'sourceID','label','benchmark').items():
+        keys(r,'sourceID label releaseID benchmark version harness metric score configuration publicationDate resultDate'); families.add(src)
+        require(isinstance(label,str) and label.isprintable() and 0<len(label)<=150 and r['resultDate'] is None and r['harness'] is None and number(r['score']))
+        alias=aliases.get((src,label));require((r['releaseID'],r['configuration'])==((alias['releaseID'],alias['configuration']) if alias else (None,'unknown')))
+        if alias: linked.add((src,label));releases.add(alias['releaseID'])
+        if src=='livebench':require(bench in SUITES and r['version']=='v2/20261106' and r['publicationDate'] is None and r['score']<=100 and r['metric']=='mean-task-score-0-100')
+        else:require(src=='arena' and bench in CATEGORIES and r['version']==sources[src]['revision'] and r['metric']=='Bradley-Terry rating' and dt.date.fromisoformat(r['publicationDate']).isoformat()==r['publicationDate']<=s['asOf'][:10])
+    require(families=={'arena','livebench'} and linked==set(aliases) and s['releases']==[{'releaseID':k} for k in sorted(releases)])
+    require(s['registry']==json.loads((HERE/'registry.json').read_bytes()))
 
 def verify(root):
-    mf = root/'manifest.json'
-    if mf.is_symlink() or mf.stat().st_size > 1024:
-        raise ValueError('manifest size/type')
-    m = json.loads(mf.read_bytes())
-    if set(m) != {'bytes','path','schemaVersion','sha256','asOf'} or type(m['schemaVersion']) != int or m['schemaVersion'] != 1 or not re.fullmatch('[0-9a-f]{64}', m['sha256']) or m['path'] != f"snapshots/{m['sha256']}.json":
-        raise ValueError('manifest schema/path')
-    file = root/m['path']
-    if file.is_symlink() or file.parent.is_symlink() or not 0 < file.stat().st_size == m['bytes'] < 5<<20:
-        raise ValueError('snapshot size/type')
-    b = file.read_bytes()
-    if hashlib.sha256(b).hexdigest() != m['sha256']:
-        raise ValueError('digest mismatch')
-    s = json.loads(b)
-    if s['asOf'] != m['asOf'] or s['schemaVersion'] != 1 or set(s) != {'asOf','schemaVersion','offers','releases','runs','sources','aliases','registry'}:
-        raise ValueError('snapshot header')
-    return m['path']
+    mf=root/'manifest.json';require(not mf.is_symlink() and mf.is_file() and mf.stat().st_size<=1024)
+    m=strict(mf.read_bytes());keys(m,'bytes path schemaVersion sha256 asOf');require(type(m['schemaVersion'])==int and m['schemaVersion']==1 and hexstr(m['sha256'],64) and m['path']==f"snapshots/{m['sha256']}.json")
+    f=root/m['path'];require(not f.is_symlink() and not f.parent.is_symlink() and f.is_file() and type(m['bytes'])==int and 0<f.stat().st_size==m['bytes']<5<<20)
+    b=f.read_bytes();require(hashlib.sha256(b).hexdigest()==m['sha256']);s=strict(b);require(s['asOf']==m['asOf']);validate(s);return m['path']
 
-
-if __name__ == '__main__':
-    print(verify(Path(sys.argv[1])))
+if __name__=='__main__': print(verify(Path(sys.argv[1])))

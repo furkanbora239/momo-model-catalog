@@ -1,4 +1,7 @@
 """Pure projection of bounded public inputs into a canonical v1 snapshot."""
+import tarfile
+import tomllib
+import subprocess
 import csv
 import datetime as dt
 import hashlib
@@ -8,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 import pyarrow.parquet as pq
-from acquire import ARENA, LIVE, MODELS
+from acquire import ARENA, LIVE, MODELS, TERMS, SCRIPT
 
 HERE = Path(__file__).resolve().parent
 CC = 'https://creativecommons.org/licenses/by/4.0/'
@@ -38,77 +41,85 @@ def build(root):
     sha = json.loads((root/'metadata').read_bytes())['sha']
     if not re.fullmatch('[a-f0-9]{40}', sha):
         raise ValueError('invalid revision')
-    def source(id, url, license, attribution, asOf):
-        return dict(id=id, url=url, license=license, attribution=attribution, asOf=asOf,
-                    sha256=digest((root/id).read_bytes()))
-    offers, releases, runs, aliases = [], set(), [], []
-    for pid, provider in sorted(json.loads((root/'models.dev').read_bytes()).items()):
-        for mid, model in sorted(provider['models'].items()):
-            if not ident(pid) or not ident(mid) or model.get('id') != mid:
-                continue
-            rid = model.get('canonical_model_id')
-            # Publisher's exact key AND matching model component. No family, rolling
-            # aliases, provider-prefix stripping of version/config suffixes, or guesses.
-            if not ident(rid) or '/' not in rid or mid not in (rid, rid.split('/', 1)[1]):
-                rid = None
-            if rid:
-                releases.add(rid)
-            price = model.get('cost') or {}
-            offers.append(dict(providerID=pid, modelID=mid, releaseID=rid, sourceID='models.dev',
-                               inputUSDPerMillion=number(price.get('input')), outputUSDPerMillion=number(price.get('output'))))
-    keys = {}
+    meta=json.loads((root/'metadata').read_bytes())
+    if meta['id']!='lmarena-ai/leaderboard-dataset' or meta['cardData']['license']!='cc-by-4.0' or not any(c['config_name']=='text' and {'split':'latest','path':'text/latest-*'} in c['data_files'] for c in meta['cardData']['configs']):
+        raise ValueError('Arena identity, split or license')
+    def sha256(name): return digest((root/name).read_bytes())
+    if sha256('terms') != '6c25d7b686fa5a00ce5562f3f5e3355c36e264949e237a2b7b0035c266d235b7' or sha256('script') != '5a300ff8b1522e71117967741b71b7b6534bbad2069234ff9da35881be198f7e':
+        raise ValueError('LiveBench rights or configuration evidence changed')
+    def source(id,url,license,attribution,revision,licenseURL):
+        return dict(id=id,url=url,license=license,attribution=attribution,revision=revision,licenseURL=licenseURL,collectedAt=stamp,sha256=sha256(id))
+    offers=[]; releases=set(); runs=[]; keys={}; aliases=[]
+    # Read data only, never extract files or execute upstream code.
+    with tarfile.open(root/'models.dev','r|gz') as tar:
+        rev=tar.pax_headers.get('comment','')
+        if not re.fullmatch('[a-f0-9]{40}',rev): raise ValueError('models.dev archive revision')
+        licensed=False; total=0; paths=set()
+        for item in tar:
+            total+=item.size
+            if total>128<<20 or item.name in paths or len(paths)>40000: raise ValueError('archive bounds/duplicates')
+            paths.add(item.name)
+            if not item.isfile(): continue
+            prefix,_,path=item.name.partition('/')
+            if prefix!='models.dev-production': raise ValueError('archive identity')
+            if path=='LICENSE': licensed=tar.extractfile(item).read()==(HERE/'MODELS-DEV-LICENSE').read_bytes()
+            m=re.fullmatch(r'providers/([^/]+)/models/(.+)\.toml',path)
+            if not m: continue
+            pid,mid=m.groups()
+            if not ident(pid) or not ident(mid): continue  # only the representable public ID subset
+            model=tomllib.loads(tar.extractfile(item).read().decode())
+            if 'id' in model and model['id']!=mid: raise ValueError('model identity')
+            cost=model.get('cost',{}).get('text',{})
+            def price(k):
+                value=cost.get(k,{})
+                return number(value.get('price')) if isinstance(value,dict) else None
+            rid=pid+'/'+mid if (pid,mid)==('anthropic','claude-opus-4-5-20251101') else None
+            if rid: releases.add(rid)
+            offers.append(dict(providerID=pid,modelID=mid,releaseID=rid,sourceID='models.dev',inputUSDPerMillion=price('input'),outputUSDPerMillion=price('output')))
+        if not licensed: raise ValueError('models.dev MIT license mismatch')
+    lbsha=sha256('livebench')
     with (HERE/'aliases.csv').open() as f:
         for row in csv.DictReader(f):
-            for src in ('livebench', 'arena'):
-                if row[src] and row['releaseID'] in releases:
-                    key = (src, row[src])
-                    if key in keys:
-                        raise ValueError('duplicate alias')
-                    keys[key] = row['releaseID']
-    def run(src, label, benchmark, version, harness, metric, score, date):
-        if not isinstance(label, str) or not re.fullmatch(r'[\w .(),/+:-]{1,150}', label) or number(score) is None:
-            return
-        runs.append(dict(sourceID=src, label=label, releaseID=keys.get((src, label)), benchmark=benchmark,
-                         version=version, harness=harness, metric=metric, score=score, asOf=date))
-    lbdate = '2026-11-06T00:00:00Z'
+            key=(row['sourceID'],row['sourceRevision'],row['label'])
+            if key in keys: raise ValueError('duplicate alias')
+            keys[key]=row
+    def run(src,label,benchmark,version,metric,score,date):
+        if not isinstance(label,str) or not 0<len(label)<=150 or not label.isprintable() or number(score) is None: raise ValueError('invalid result')
+        revision=sha if src=='arena' else lbsha
+        alias=keys.get((src,revision,label)); rid=None
+        if alias:
+            rid=alias['releaseID']; releases.add(rid)
+            if alias not in aliases: aliases.append(alias)
+        runs.append(dict(sourceID=src,label=label,releaseID=rid,benchmark=benchmark,version=version,harness=None,metric=metric,score=score,
+                         configuration=alias['configuration'] if alias else 'unknown',publicationDate=date,resultDate=None))
     with (root/'livebench').open() as f:
-        for r in csv.DictReader(f):
+        rows=csv.DictReader(f)
+        if rows.fieldnames!=['model',*SUITES]: raise ValueError('unexpected cohort schema')
+        for r in rows:
             for col in SUITES:
                 if r[col] not in ('', 'n/a'):
                     score = float(r[col])
                     if not 0 <= score <= 100:
                         raise ValueError('invalid suite score')
-                    run('livebench', r['model'], col, 'v2/20261106', 'LiveBench 2.0 / 20261106', 'mean-task-score-0-100', score, lbdate)
+                    run('livebench', r['model'], col, 'v2/20261106', 'mean-task-score-0-100', score, None)
     table = pq.ParquetFile(root/'arena')
     if table.metadata.num_rows > 100000 or sum(table.metadata.row_group(i).total_byte_size for i in range(table.num_row_groups)) > 64<<20:
         raise ValueError('oversize arena table')
     for r in table.read(columns=['category','model_name','rating','leaderboard_publish_date']).to_pylist():
         if r['category'] in CATEGORIES:
             date = dt.date.fromisoformat(r['leaderboard_publish_date']).isoformat()
-            run('arena', r['model_name'], r['category'], date, 'Arena text / '+r['model_name'], 'Bradley-Terry rating', r['rating'], date+'T00:00:00Z')
-    for r in runs:
-        if r['releaseID']:
-            aliases.append((r['sourceID'], r['label'], r['releaseID']))
-    if not all(any(a[0] == src for a in aliases) for src in ('livebench','arena')):
-        raise ValueError('missing mapped benchmark family')
-    registry = [dict(family=k, status='not-ingested', reason=v) for k,v in {
-        'SWE-bench':'No reviewed leaderboard redistribution license and exact agent scaffold mapping.',
-        'Terminal-Bench':'Requires separate agent/harness and release-rights review.',
-        'Aider Polyglot':'No reviewed versioned result feed and redistribution terms.',
-        'Artificial Analysis':'No authorized redistribution feed; do not scrape.',
-        'GPQA Diamond':'Private evaluation inputs not distributed; no licensed score feed selected.',
-        'MMLU-Pro':'Dataset license alone does not clear third-party leaderboard scores.',
-        'HumanEval':'No reviewed common harness and result feed.',
-        'MMMU':'No reviewed multimodal result feed.',
-        'BFCL':'No reviewed versioned tool-use score feed.'}.items()]
-    sources = [source('models.dev', MODELS, 'MIT', 'Copyright (c) 2025 models.dev; see MODELS-DEV-LICENSE', stamp),
-               source('livebench', LIVE, CC, 'LiveBench, https://livebench.ai; selected release suite means', lbdate),
-               source('arena', ARENA+'/resolve/'+sha+'/text/latest-00000-of-00001.parquet', CC, 'Arena, https://arena.ai; selected published text ratings', max(r['asOf'] for r in runs if r['sourceID']=='arena'))]
+            run('arena', r['model_name'], r['category'], sha, 'Bradley-Terry rating', r['rating'], date)
+    registry=json.loads((HERE/'registry.json').read_bytes())
+    sources=[source('models.dev',MODELS+rev,'MIT','Copyright (c) 2025 models.dev; see MODELS-DEV-LICENSE',rev,'https://github.com/anomalyco/models.dev/blob/'+rev+'/LICENSE'),
+             source('livebench',LIVE,CC,'LiveBench, https://livebench.ai; selected published suite means',lbsha,TERMS),
+             source('arena',ARENA+'/resolve/'+sha+'/text/latest-00000-of-00001.parquet',CC,'Arena, https://arena.ai; selected published ratings',sha,ARENA+'/blob/'+sha+'/README.md')]
+    sources[1].update(cohort='20261106',configurationCitation=SCRIPT,configurationSHA256=sha256('script'))
+    sources[2].update(track='text',split='latest',styleControlled=False)
     if not 0<len(offers)<20000 or not 0<len(runs)<5000:
         raise ValueError('v1 row limits')
-    return dict(schemaVersion=1, asOf=stamp, sources=sources, offers=offers,
+    return dict(schemaVersion=1, asOf=stamp, producerRevision=subprocess.check_output(["git","-C",str(HERE),"rev-parse","HEAD"],text=True).strip(), aliasTableSHA256=digest((HERE/"aliases.csv").read_bytes()), sources=sources, offers=sorted(offers,key=lambda o:(o["providerID"],o["modelID"])),
                 releases=[dict(releaseID=k) for k in sorted(releases)], registry=registry,
-                aliases=[dict(sourceID=s,label=l,releaseID=k) for s,l,k in sorted(set(aliases))], runs=sorted(runs,key=encoded))
+                aliases=sorted(aliases,key=encoded), runs=sorted(runs,key=encoded))
 
 
 def publish(snapshot, out):

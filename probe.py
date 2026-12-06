@@ -13,7 +13,7 @@ def probe(root):
     ids = {r['releaseID'] for r in s['releases']}
     assert len({(o['providerID'],o['modelID']) for o in s['offers']}) == len(s['offers'])
     assert all(r['releaseID'] in ids|{None} for r in s['offers']+s['runs'])
-    assert {r['sourceID'] for r in s['runs'] if r['releaseID']} == {'livebench','arena'}
+    assert {r['sourceID'] for r in s['runs']} == {'livebench','arena'}  # changed revisions may have no reviewed aliases
     assert any(r['releaseID'] is None for r in s['offers'])
     assert all(set(o)=={'sourceID','providerID','modelID','releaseID','inputUSDPerMillion','outputUSDPerMillion'} for o in s['offers'])
     with TemporaryDirectory() as d:
