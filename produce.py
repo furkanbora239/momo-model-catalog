@@ -11,7 +11,8 @@ import re
 import sys
 from pathlib import Path
 import pyarrow.parquet as pq
-from acquire import ARENA, LIVE, MODELS, TERMS, SCRIPT, PARQUET, check_arena, models_revision
+from acquire import ARENA, LIVE, MODELS, TERMS, SCRIPT, PARQUET, check_arena, REVIEW
+from review_inputs import review
 
 HERE = Path(__file__).resolve().parent
 CC = 'https://creativecommons.org/licenses/by/4.0/'
@@ -46,13 +47,16 @@ def build(root):
     def sha256(name): return digest((root/name).read_bytes())
     if sha256('terms') != '6c25d7b686fa5a00ce5562f3f5e3355c36e264949e237a2b7b0035c266d235b7' or sha256('script') != '5a300ff8b1522e71117967741b71b7b6534bbad2069234ff9da35881be198f7e':
         raise ValueError('LiveBench rights or configuration evidence changed')
+    for name, expected in REVIEW['hashes'].items():
+        if sha256(name)!=expected: raise ValueError('unreviewed source bytes: '+name)
+    if review(root)!=REVIEW: raise ValueError('unreviewed source inventory or projection')
     def source(id,url,license,attribution,revision,licenseURL):
         return dict(id=id,url=url,license=license,attribution=attribution,revision=revision,licenseURL=licenseURL,collectedAt=stamp,sha256=sha256(id))
     offers=[]; releases=set(); runs=[]; keys={}; aliases=[]
     # Read data only, never extract files or execute upstream code.
     with tarfile.open(root/'models.dev','r|gz') as tar:
         rev=tar.pax_headers.get('comment','')
-        if rev != models_revision(root): raise ValueError('models.dev archive revision')
+        if rev != REVIEW['modelsRevision']: raise ValueError('models.dev archive revision')
         licensed=False; total=0; paths=set()
         for item in tar:
             total+=item.size

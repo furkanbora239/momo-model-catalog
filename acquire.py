@@ -3,7 +3,6 @@ import datetime as dt
 import hashlib
 import ipaddress
 import json
-import re
 import socket
 import subprocess
 import sys
@@ -18,8 +17,9 @@ ARENA = 'https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset'
 API = 'https://huggingface.co/api/datasets/lmarena-ai/leaderboard-dataset'
 LOCK = json.loads(Path(__file__).with_name('arena-lock.json').read_bytes())
 PARQUET = ARENA+'/resolve/'+LOCK['revision']+'/'+LOCK['path']
-REF = 'https://github.com/anomalyco/models.dev.git/info/refs?service=git-upload-pack'
-HOSTS = {'github.com','huggingface.co','us.aws.cdn.hf.co','raw.githubusercontent.com','codeload.github.com','livebench.ai'}
+REVIEW = json.loads(Path(__file__).with_name('reviewed.json').read_bytes())
+TREE = 'https://api.github.com/repos/anomalyco/models.dev/git/trees/'+REVIEW['modelsRevision']+'?recursive=1'
+HOSTS = {'api.github.com','huggingface.co','us.aws.cdn.hf.co','raw.githubusercontent.com','codeload.github.com','livebench.ai'}
 
 
 def target(url):
@@ -73,32 +73,16 @@ def check_arena(root):
     return meta
 
 
-def models_revision(root):
-    # Git smart-HTTP v0 advertisement, anonymous even on shared CI IPs.
-    data=(root/'models-ref').read_bytes()
-    header=b'001e# service=git-upload-pack\n0000'
-    if not data.startswith(header): raise ValueError('models.dev ref advertisement')
-    pos=len(header); matches=[]
-    while data[pos:pos+4]!=b'0000':
-        prefix=data[pos:pos+4]
-        if not re.fullmatch(b'[0-9a-f]{4}',prefix): raise ValueError('invalid pkt-line')
-        size=int(prefix,16)
-        if size<5 or pos+size>len(data): raise ValueError('invalid pkt-line size')
-        m=re.fullmatch(rb'([0-9a-f]{40}) refs/heads/production\n',data[pos+4:pos+size])
-        if m: matches.append(m[1].decode())
-        pos+=size
-    if len(matches)!=1 or pos+4!=len(data): raise ValueError('models.dev production ref')
-    return matches[0]
-
-
 def acquire(root):
     root.mkdir(exist_ok=False)
     fetch(API+'/revision/'+LOCK['revision']+'?blobs=true',root/'metadata',1<<20)
     arena_metadata(root)
     fetch(PARQUET,root/'arena',8<<20)
     check_arena(root)
-    fetch(REF,root/'models-ref',4<<20)
-    for url,name,size in [(TERMS,'terms',1<<20),(SCRIPT,'script',1<<20),(LIVE,'livebench',1<<20),(MODELS+models_revision(root),'models.dev',12<<20)]:
+    fetch(TREE,root/'model-tree',8<<20)
+    for name in ('categories','breakdown'):
+        fetch(LIVE.rsplit('/',1)[0]+'/'+name+'.json',root/name,1<<20)
+    for url,name,size in [(TERMS,'terms',1<<20),(SCRIPT,'script',1<<20),(LIVE,'livebench',1<<20),(MODELS+REVIEW['modelsRevision'],'models.dev',12<<20)]:
         fetch(url,root/name,size)
     (root/'observation').write_text(dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
 

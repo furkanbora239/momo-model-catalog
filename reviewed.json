@@ -1,0 +1,16 @@
+{
+  "hashes": {
+    "arena": "2d9e2e5c4b9a3a1530d980d6a7cd867fe2409a984eacada50976d5d4b1b59dc6",
+    "breakdown": "8bc31eda6baa16f1a74e1dae01c29d408a30fb4d9805f70cfb950e9d979195e7",
+    "categories": "b5366a69719445fa91e970de6f248c666115bbc5d8b8d134f33bb5fcc399a7ce",
+    "livebench": "ee11484bf9cc22ace1e637f316be764e31d6581af977bd55fa10fe17b7a3b1fa",
+    "models.dev": "715e18789d7ffb2064cd563c5b64d67859a46a7609822a9d0bdb922ce3daa74d"
+  },
+  "modelsRevision": "51a790d62399b587a27ed21a322532f26bec29ba",
+  "objects": 10752,
+  "offers": 10644,
+  "offersSHA256": "bf868a1db03863e17506c194c7ddbd78b6d2fc48fde6bbf18f59847f4ce6c6b5",
+  "runs": 2426,
+  "runsSHA256": "574171c60c9cfc222ebd8cac8df208c7bcf4652f1593845a2c3ca2b4528768ce",
+  "treeSHA256": "b3a4ce07236091110ac3af32fbefb40339cd3da92d351742c92f5c791744c2bf"
+}

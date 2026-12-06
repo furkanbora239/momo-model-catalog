@@ -1,0 +1,7 @@
+# PR #1 correction receipts
+
+Lineage: `ntask_2ee776a5-a4c6-454d-b080-fa71ec97ea60`. Baseline producer and independent replay checkout: `a88df20864f1bfc988efe6c93933b5e24ad9836b`. Prior Actions run `47578553597` prepared only; it was not publication evidence.
+
+Before edits, reran the sanitized original `followup.py` (SHA-256 `7e30a1edcc4fa54b9ffbb48d1728f822705491c475dd616894cc0cafcb88e2f3`) and `boundary.py` (`774fada45360a5960ef77b04ae42f592c811b81e5918662ea6c813a1a4065c2c`) against their untouched public capture. Both exited 0: **accepted** there means the old verifier allowed the case, not that integrity passed. Full console outputs are adjacent. In particular the regenerated tar gzip digest is not deterministic; the invariant is the retained URL/commit and the changed offer.
+
+The corrected test cases live in `test_inventory.py` and `test_contract.py`. Public data only. For offline QA set `INPUTS` to a capture from `acquire.py`, `STYLE_PARQUET` to the known public style-control fixture and run `python -m unittest -v test_contract test_inventory`, `python probe.py "$INPUTS"`. Run `python review_inputs.py "$INPUTS" | cmp - reviewed.json`. In two new directories, produce snapshots from the same timestamp and inputs, run `python -I verify.py` on each and compare all files byte for byte. The producer commit participates in the content address, so the final digest must be measured **after** committing. No live model call or install is needed with the pinned local interpreter environment.
